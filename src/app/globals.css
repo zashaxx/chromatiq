@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+:root {
+  --background: #09090b;
+  --foreground: #fafafa;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+}
+
+/* Custom styles for range sliders to look premium */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]:focus {
+  outline: none;
+}
+
+/* Chrome, Safari, Opera, and Edge */
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 20px;
+  width: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #09090b;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(255, 255, 255, 0.8);
+  margin-top: -6px;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.2);
+  box-shadow: 0 0 15px rgba(255, 255, 255, 0.8), 0 0 0 3px rgba(255, 255, 255, 1);
+}
+
+/* Firefox */
+input[type="range"]::-moz-range-thumb {
+  height: 20px;
+  width: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #09090b;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(255, 255, 255, 0.8);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+input[type="range"]:active::-moz-range-thumb {
+  transform: scale(1.2);
+  box-shadow: 0 0 15px rgba(255, 255, 255, 0.8), 0 0 0 3px rgba(255, 255, 255, 1);
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+}
+
+input[type="range"]::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+}
+
+/* Custom variables for portfolio elements */
+:root {
+  --button-accent: #ffffff;
+  --bg-main: #000000;
+}
+
+/* Portfolio Button Styling & Transitions */
+.portfolio-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px !important;
+  font-family: var(--font-mono), monospace;
+  text-decoration: none;
+  position: relative;
+  border: 1px solid var(--button-accent) !important;
+  background: var(--bg-main) !important;
+  color: var(--button-accent) !important;
+  cursor: pointer;
+  z-index: 1;
+  transform: translate(0, 0) !important;
+  box-shadow: 0 0 0 0 var(--button-accent) !important;
+  transition: transform 0.25s cubic-bezier(0.645, 0.045, 0.355, 1),
+              box-shadow 0.25s cubic-bezier(0.645, 0.045, 0.355, 1),
+              color 0.25s cubic-bezier(0.645, 0.045, 0.355, 1),
+              border-color 0.25s cubic-bezier(0.645, 0.045, 0.355, 1) !important;
+}
+
+.portfolio-btn:hover,
+.portfolio-btn:focus-visible {
+  outline: none;
+  transform: translate(-5px, -5px) !important;
+  box-shadow: 5px 5px 0 0 var(--button-accent) !important;
+  background: var(--bg-main) !important;
+  color: var(--button-accent) !important;
+}
+
+/* Utility / Icon button translations from portfolio side rail icons */
+.portfolio-icon-btn {
+  display: inline-block;
+  transition: transform 0.25s cubic-bezier(0.645, 0.045, 0.355, 1),
+              color 0.25s cubic-bezier(0.645, 0.045, 0.355, 1) !important;
+}
+
+.portfolio-icon-btn:hover {
+  transform: translateY(-4px) !important;
+  color: var(--button-accent) !important;
+}
+
