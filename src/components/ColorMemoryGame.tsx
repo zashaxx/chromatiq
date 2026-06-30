@@ -15,6 +15,35 @@ import Preloader from "./Preloader";
 // --- Game Settings ---
 const TOTAL_ROUNDS = 5;
 
+type Difficulty = "easy" | "medium" | "hard";
+
+interface DifficultyConfig {
+  label: string;
+  desc: string;
+  memorizeMs: number; // how long the target is shown
+  sMin: number;
+  sRange: number;
+  vMin: number;
+  vRange: number;
+}
+
+const DIFFICULTIES: Record<Difficulty, DifficultyConfig> = {
+  easy:   { label: "EASY",   desc: "5s glimpse · soft, vivid colors", memorizeMs: 5000, sMin: 40, sRange: 60, vMin: 40, vRange: 60 },
+  medium: { label: "MEDIUM", desc: "3s glimpse · wider color range",  memorizeMs: 3000, sMin: 20, sRange: 80, vMin: 25, vRange: 75 },
+  hard:   { label: "HARD",   desc: "1.8s glimpse · any color",        memorizeMs: 1800, sMin: 10, sRange: 90, vMin: 15, vRange: 85 },
+};
+
+const BEST_SCORE_KEY = "chromatiq-best";
+
+// Qualitative feedback for a single round score (out of 10)
+function getFeedback(score: number) {
+  if (score >= 9) return "Perfect";
+  if (score >= 7.5) return "Excellent";
+  if (score >= 5.5) return "Close";
+  if (score >= 3) return "Off";
+  return "Way off";
+}
+
 // --- Color Space Conversions & CIEDE2000 Mathematics ---
 function hsvToRgb(h: number, s: number, v: number) {
   s /= 100;
@@ -99,11 +128,11 @@ function deltaE2000(l1: number, a1: number, b1: number, l2: number, a2: number, 
   let h2p = Math.atan2(b2, a2p) * rad2deg;
   if (h2p < 0) h2p += 360;
   
-  let avgHp = Math.abs(h1p - h2p) > 180 
-    ? (h1p + h2p + 360) / 2 
+  const avgHp = Math.abs(h1p - h2p) > 180
+    ? (h1p + h2p + 360) / 2
     : (h1p + h2p) / 2;
-  
-  let t = 1 - 0.17 * Math.cos((avgHp - 30) * deg2rad)
+
+  const t = 1 - 0.17 * Math.cos((avgHp - 30) * deg2rad)
             + 0.24 * Math.cos(2 * avgHp * deg2rad)
             + 0.32 * Math.cos((3 * avgHp + 6) * deg2rad)
             - 0.20 * Math.cos((4 * avgHp - 63) * deg2rad);
@@ -165,7 +194,8 @@ function useGameAudio() {
   const initCtx = useCallback(() => {
     if (muted) return;
     if (!audioCtxRef.current) {
-      audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      audioCtxRef.current = new Ctor();
     }
     if (audioCtxRef.current.state === "suspended") {
       audioCtxRef.current.resume();
@@ -334,11 +364,15 @@ function VerticalSlider({
   max,
   onChange,
   gradient,
+  label,
+  ariaLabel,
 }: {
   value: number;
   max: number;
   onChange: (v: number) => void;
   gradient: string;
+  label: string;
+  ariaLabel: string;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const isDragging = useRef(false);
@@ -376,18 +410,63 @@ function VerticalSlider({
     isDragging.current = false;
   }, []);
 
+  const onKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      let next = value;
+      switch (e.key) {
+        case "ArrowUp":
+        case "ArrowRight":
+          next = Math.min(max, value + 1);
+          break;
+        case "ArrowDown":
+        case "ArrowLeft":
+          next = Math.max(0, value - 1);
+          break;
+        case "PageUp":
+          next = Math.min(max, value + 10);
+          break;
+        case "PageDown":
+          next = Math.max(0, value - 10);
+          break;
+        case "Home":
+          next = 0;
+          break;
+        case "End":
+          next = max;
+          break;
+        default:
+          return;
+      }
+      e.preventDefault();
+      onChange(next);
+    },
+    [value, max, onChange]
+  );
+
   const thumbPercent = (value / max) * 100;
 
   return (
     <div
       ref={trackRef}
-      className="relative w-8 h-full cursor-pointer select-none"
+      role="slider"
+      tabIndex={0}
+      aria-label={ariaLabel}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      className="relative w-8 h-full cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
       style={{ background: gradient, touchAction: "none" }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onKeyDown={onKeyDown}
     >
+      {/* Channel label */}
+      <span className="absolute top-2 left-1/2 -translate-x-1/2 text-[10px] font-mono font-bold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] pointer-events-none select-none">
+        {label}
+      </span>
+
       {/* Thumb */}
       <div
         className="absolute left-1/2 -translate-x-1/2 h-6 w-6 rounded-full bg-white pointer-events-none shadow-lg"
@@ -404,6 +483,9 @@ export default function ColorMemoryGame() {
 
   const [isLoaderDone, setIsLoaderDone] = useState(false);
   const [gameState, setGameState] = useState<"start" | "ready" | "memorize" | "guess" | "result" | "summary">("start");
+  const [difficulty, setDifficulty] = useState<Difficulty>("easy");
+  const [bestScores, setBestScores] = useState<Record<Difficulty, number>>({ easy: 0, medium: 0, hard: 0 });
+  const [isNewBest, setIsNewBest] = useState(false);
   const [round, setRound] = useState(1);
   const [targetColor, setTargetColor] = useState({ h: 0, s: 0, v: 0 });
   const [guessColor, setGuessColor] = useState({ h: 180, s: 50, v: 50 });
@@ -422,14 +504,30 @@ export default function ColorMemoryGame() {
     }
   };
 
+  // Load persisted best scores once on mount
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(BEST_SCORE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        // Syncing client-only persisted state after mount (avoids SSR hydration mismatch)
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setBestScores((prev) => ({ ...prev, ...parsed }));
+      }
+    } catch {
+      /* ignore malformed storage */
+    }
+  }, []);
+
   const generateNewTarget = useCallback(() => {
+    const cfg = DIFFICULTIES[difficulty];
     setTargetColor({
       h: Math.floor(Math.random() * 360),
-      s: Math.floor(Math.random() * 60) + 40,
-      v: Math.floor(Math.random() * 60) + 40,
+      s: Math.floor(Math.random() * cfg.sRange) + cfg.sMin,
+      v: Math.floor(Math.random() * cfg.vRange) + cfg.vMin,
     });
     setGuessColor({ h: 180, s: 50, v: 50 });
-  }, []);
+  }, [difficulty]);
 
   const startRound = useCallback((roundNumber: number) => {
     setRound(roundNumber);
@@ -473,16 +571,19 @@ export default function ColorMemoryGame() {
     playRapidTick();
 
     if (countdown === 0) {
+      // Transition to the guess phase once the memorize timer elapses
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setGameState("guess");
       return;
     }
 
+    const tickMs = DIFFICULTIES[difficulty].memorizeMs / 100;
     const timer = setTimeout(() => {
       setCountdown((prev) => prev - 1);
-    }, 50);
+    }, tickMs);
 
     return () => clearTimeout(timer);
-  }, [gameState, countdown, playRapidTick]);
+  }, [gameState, countdown, playRapidTick, difficulty]);
 
   const handleSubmit = () => {
     playChime();
@@ -504,6 +605,21 @@ export default function ColorMemoryGame() {
     if (round < TOTAL_ROUNDS) {
       startRound(round + 1);
     } else {
+      // Final round complete — settle best score before showing the summary
+      const finalTotal = roundsHistory.reduce((acc, curr) => acc + curr.score, 0);
+      const prevBest = bestScores[difficulty] ?? 0;
+      if (finalTotal > prevBest) {
+        setIsNewBest(true);
+        const next = { ...bestScores, [difficulty]: finalTotal };
+        setBestScores(next);
+        try {
+          localStorage.setItem(BEST_SCORE_KEY, JSON.stringify(next));
+        } catch {
+          /* ignore storage failures */
+        }
+      } else {
+        setIsNewBest(false);
+      }
       setGameState("summary");
     }
   };
@@ -594,14 +710,49 @@ export default function ColorMemoryGame() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="flex items-center justify-center"
+              className="flex flex-col items-center justify-center gap-8"
             >
+              {/* Difficulty selector */}
+              <div className="flex flex-col items-center gap-3">
+                <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-600 font-bold">
+                  Difficulty
+                </span>
+                <div className="flex gap-2">
+                  {(["easy", "medium", "hard"] as Difficulty[]).map((d) => (
+                    <button
+                      key={d}
+                      onClick={() => {
+                        setDifficulty(d);
+                        playSnappyClick();
+                      }}
+                      aria-pressed={difficulty === d}
+                      className={`px-5 py-2.5 rounded-md font-mono text-xs uppercase tracking-widest font-bold border transition-colors focus:outline-none ${
+                        difficulty === d
+                          ? "bg-white text-black border-white"
+                          : "bg-neutral-900 text-neutral-400 border-neutral-800 hover:border-neutral-600"
+                      }`}
+                    >
+                      {DIFFICULTIES[d].label}
+                    </button>
+                  ))}
+                </div>
+                <span className="font-mono text-[10px] tracking-wide text-neutral-600 h-3">
+                  {DIFFICULTIES[difficulty].desc}
+                </span>
+              </div>
+
               <button
                 onClick={() => startRound(1)}
                 className="portfolio-btn px-10 py-4.5 font-mono tracking-widest uppercase text-sm font-bold focus:outline-none"
               >
                 Start Game
               </button>
+
+              {bestScores[difficulty] > 0 && (
+                <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-500 font-semibold">
+                  Best · {DIFFICULTIES[difficulty].label} — {bestScores[difficulty].toFixed(1)}/50
+                </span>
+              )}
             </motion.div>
           )}
 
@@ -621,7 +772,7 @@ export default function ColorMemoryGame() {
                 {round}/{TOTAL_ROUNDS}
               </span>
               <span className="text-xs font-mono uppercase tracking-widest absolute top-6 right-6 text-black font-semibold">
-                EASY
+                {DIFFICULTIES[difficulty].label}
               </span>
               
               <h2 
@@ -673,7 +824,7 @@ export default function ColorMemoryGame() {
                 {round}/{TOTAL_ROUNDS}
               </span>
               <span className="text-xs font-mono uppercase tracking-widest absolute top-6 right-6 font-bold text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.85)] z-30 select-none">
-                EASY
+                {DIFFICULTIES[difficulty].label}
               </span>
 
               {/* Custom vertical sliders flush at left edge */}
@@ -683,6 +834,8 @@ export default function ColorMemoryGame() {
                 <VerticalSlider
                   value={guessColor.h}
                   max={359}
+                  label="H"
+                  ariaLabel="Hue"
                   onChange={(v) => {
                     setGuessColor((prev) => ({ ...prev, h: v }));
                     triggerSlideSound();
@@ -694,6 +847,8 @@ export default function ColorMemoryGame() {
                 <VerticalSlider
                   value={guessColor.s}
                   max={100}
+                  label="S"
+                  ariaLabel="Saturation"
                   onChange={(v) => {
                     setGuessColor((prev) => ({ ...prev, s: v }));
                     triggerSlideSound();
@@ -705,6 +860,8 @@ export default function ColorMemoryGame() {
                 <VerticalSlider
                   value={guessColor.v}
                   max={100}
+                  label="B"
+                  ariaLabel="Brightness"
                   onChange={(v) => {
                     setGuessColor((prev) => ({ ...prev, v: v }));
                     triggerSlideSound();
@@ -751,23 +908,26 @@ export default function ColorMemoryGame() {
                     / 10
                   </span>
                 </div>
+                <span className="mt-3 inline-block font-mono text-xs uppercase tracking-widest text-neutral-400 font-bold">
+                  {getFeedback(lastRound.score)}
+                </span>
               </div>
 
               {/* Color Comparison Block — vertical split on mobile, horizontal on desktop */}
               <div className="w-full aspect-[2.2] rounded-2xl overflow-hidden relative shadow-xl">
                 {/* Left Half: Target */}
-                <div 
+                <div
                   className="absolute inset-0"
-                  style={{ 
-                    backgroundColor: hsvToCss(targetColor.h, targetColor.s, targetColor.v),
+                  style={{
+                    backgroundColor: hsvToCss(lastRound.target.h, lastRound.target.s, lastRound.target.v),
                     clipPath: "polygon(0 0, 50% 0, 50% 100%, 0 100%)"
                   }}
                 />
                 {/* Right Half: Guess */}
-                <div 
+                <div
                   className="absolute inset-0"
-                  style={{ 
-                    backgroundColor: hsvToCss(guessColor.h, guessColor.s, guessColor.v),
+                  style={{
+                    backgroundColor: hsvToCss(lastRound.guess.h, lastRound.guess.s, lastRound.guess.v),
                     clipPath: "polygon(50% 0, 100% 0, 100% 100%, 50% 100%)"
                   }}
                 />
@@ -836,7 +996,7 @@ export default function ColorMemoryGame() {
               {/* Big centered total score */}
               <div className="text-center py-8">
                 <span className="text-neutral-600 text-[10px] font-mono uppercase tracking-widest block mb-4 font-bold">
-                  Game Over
+                  Game Over · {DIFFICULTIES[difficulty].label}
                 </span>
                 <div className="flex items-baseline justify-center gap-2">
                   <span className="text-8xl md:text-9xl font-bold tracking-tight text-white font-mono">
@@ -846,6 +1006,17 @@ export default function ColorMemoryGame() {
                     / 50
                   </span>
                 </div>
+                {isNewBest ? (
+                  <span className="mt-4 inline-block font-mono text-xs uppercase tracking-widest text-white font-bold">
+                    ★ New Best Score
+                  </span>
+                ) : (
+                  bestScores[difficulty] > 0 && (
+                    <span className="mt-4 inline-block font-mono text-[10px] uppercase tracking-widest text-neutral-500 font-semibold">
+                      Best — {bestScores[difficulty].toFixed(1)}/50
+                    </span>
+                  )
+                )}
               </div>
 
               {/* Round cards */}
