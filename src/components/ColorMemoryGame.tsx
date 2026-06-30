@@ -366,6 +366,8 @@ function VerticalSlider({
   gradient,
   label,
   ariaLabel,
+  thumbColor,
+  unit = "",
 }: {
   value: number;
   max: number;
@@ -373,9 +375,12 @@ function VerticalSlider({
   gradient: string;
   label: string;
   ariaLabel: string;
+  thumbColor: string;
+  unit?: string;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const isDragging = useRef(false);
+  const [active, setActive] = useState(false);
 
   const computeValue = useCallback(
     (clientY: number) => {
@@ -392,6 +397,7 @@ function VerticalSlider({
   const onPointerDown = useCallback(
     (e: React.PointerEvent) => {
       isDragging.current = true;
+      setActive(true);
       (e.target as HTMLElement).setPointerCapture(e.pointerId);
       computeValue(e.clientY);
     },
@@ -408,6 +414,7 @@ function VerticalSlider({
 
   const onPointerUp = useCallback(() => {
     isDragging.current = false;
+    setActive(false);
   }, []);
 
   const onKeyDown = useCallback(
@@ -443,7 +450,10 @@ function VerticalSlider({
     [value, max, onChange]
   );
 
-  const thumbPercent = (value / max) * 100;
+  const frac = value / max;
+  // Position the thumb's bottom edge so it stays fully on the track at both
+  // extremes (0 → sits at the bottom, max → sits at the top, never clipped).
+  const thumbBottom = `calc((100% - 28px) * ${frac})`;
 
   return (
     <div
@@ -454,26 +464,44 @@ function VerticalSlider({
       aria-valuemin={0}
       aria-valuemax={max}
       aria-valuenow={value}
-      className="relative w-8 h-full cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
+      className="relative w-11 h-full cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
       style={{ background: gradient, touchAction: "none" }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       onKeyDown={onKeyDown}
+      onFocus={() => setActive(true)}
+      onBlur={() => setActive(false)}
     >
       {/* Channel label */}
       <span className="absolute top-2 left-1/2 -translate-x-1/2 text-[10px] font-mono font-bold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] pointer-events-none select-none">
         {label}
       </span>
 
-      {/* Thumb */}
+      {/* Thumb — a swatch of the colour currently being produced */}
       <div
-        className="absolute left-1/2 -translate-x-1/2 h-6 w-6 rounded-full bg-white pointer-events-none shadow-lg"
+        className="absolute left-1/2 -translate-x-1/2 h-7 w-7 rounded-full border-2 border-white pointer-events-none shadow-lg transition-transform"
         style={{
-          bottom: `calc(${thumbPercent}% - 12px)`,
+          bottom: thumbBottom,
+          backgroundColor: thumbColor,
+          transform: `translateX(-50%) scale(${active ? 1.12 : 1})`,
         }}
       />
+
+      {/* Live value readout — appears while dragging or focused */}
+      {active && (
+        <div
+          className="absolute left-full ml-2 z-50 px-2 py-1 rounded-md bg-black/85 backdrop-blur-sm text-white font-mono text-xs font-bold tabular-nums shadow-lg pointer-events-none whitespace-nowrap"
+          style={{
+            bottom: thumbBottom,
+            transform: "translateY(calc(14px - 50%))",
+          }}
+        >
+          {value}
+          {unit}
+        </div>
+      )}
     </div>
   );
 }
@@ -836,6 +864,8 @@ export default function ColorMemoryGame() {
                   max={359}
                   label="H"
                   ariaLabel="Hue"
+                  unit="°"
+                  thumbColor={hsvToCss(guessColor.h, guessColor.s, guessColor.v)}
                   onChange={(v) => {
                     setGuessColor((prev) => ({ ...prev, h: v }));
                     triggerSlideSound();
@@ -849,6 +879,8 @@ export default function ColorMemoryGame() {
                   max={100}
                   label="S"
                   ariaLabel="Saturation"
+                  unit="%"
+                  thumbColor={hsvToCss(guessColor.h, guessColor.s, guessColor.v)}
                   onChange={(v) => {
                     setGuessColor((prev) => ({ ...prev, s: v }));
                     triggerSlideSound();
@@ -862,6 +894,8 @@ export default function ColorMemoryGame() {
                   max={100}
                   label="B"
                   ariaLabel="Brightness"
+                  unit="%"
+                  thumbColor={hsvToCss(guessColor.h, guessColor.s, guessColor.v)}
                   onChange={(v) => {
                     setGuessColor((prev) => ({ ...prev, v: v }));
                     triggerSlideSound();
